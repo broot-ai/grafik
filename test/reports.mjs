@@ -290,4 +290,15 @@ await t('журнал пишет отчёты и открытия', async () => 
   for (const a of ['report_send', 'dept_open', 'report_delete', 'tg_message']) assert.ok(h.includes(a), a);
 });
 
+await t('объявление из очереди уходит в обе группы ровно один раз', async () => {
+  sent.length = 0;
+  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('announce_queue', ?)").run(JSON.stringify([{ depts: ['vata', 'machines'], html: '<h3>🔄 Бот обновлён</h3>', text: 'Бот обновлён' }]));
+  await api('state', undefined, alima);
+  await api('state', undefined, alima);
+  const m = sent.filter((x) => x.method === 'sendRichMessage');
+  const chat = (k) => db.prepare('SELECT value FROM settings WHERE key = ?').get(k).value;
+  assert.deepEqual(m.map((x) => String(x.chat_id)).sort(), [chat('tg_chat_machines'), chat('tg_chat_vata')].sort());
+  assert.equal(m[0].rich_message.html, '<h3>🔄 Бот обновлён</h3>');
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'announce_queue'").get().value, '');
+});
 console.log(`\nПройдено: ${passed}${process.exitCode ? ' — ЕСТЬ ОШИБКИ' : ' — всё ок'}`);

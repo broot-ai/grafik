@@ -309,7 +309,28 @@ async function createSession(ctx, userId) {
   return { token, cookie };
 }
 
+// Объявления в группы отделов из очереди (настройка announce_queue — JSON-список {depts, html, text}).
+// Очередь забирается одной командой базе, поэтому каждое объявление уходит ровно один раз.
+async function flushAnnouncements(ctx) {
+  const row = await ctx.db.prepare("SELECT value FROM settings WHERE key = 'announce_queue'").first();
+  if (!row || !row.value) return;
+  const claimed = await ctx.db.prepare("UPDATE settings SET value = '' WHERE key = 'announce_queue' AND value = ? RETURNING key").bind(row.value).first();
+  if (!claimed) return; // уже забрал другой запрос
+  let list = [];
+  try { list = JSON.parse(row.value); } catch { return; }
+  for (const a of Array.isArray(list) ? list : [list]) {
+    const depts = (a.depts || ['vata', 'machines']).filter(isDept);
+    const errors = [];
+    for (const d of depts) {
+      const r = await sendReportTg(ctx, d, a.html, a.text || a.html, null);
+      if (!r.ok) errors.push(`${DEPTS[d]}: ${r.error}`);
+    }
+    await ctx.db.prepare('INSERT INTO history (actor_id, action, shift_date, slot_label, user_id, details) VALUES (?,?,?,?,?,?)')
+      .bind(null, 'tg_message', null, depts.map((d) => DEPTS[d]).join(' + '), null, errors.length ? errors.join('; ') : 'объявление').run();
+  }
+}
 async function stateInfo(ctx) {
+  await defer(ctx, flushAnnouncements(ctx));
   const cnt = await ctx.db.prepare('SELECT COUNT(*) AS c FROM users').first();
   if (!cnt.c) return { setup_needed: true };
   const user = await auth(ctx);
@@ -2639,5 +2660,6 @@ export default {
     await ensureSchema(env.DB);
     const ctx = { db: env.DB, env, ectx, body: {}, q: {} };
     ectx.waitUntil(runReminders(ctx).catch((e) => console.error('cron', e)));
+    ectx.waitUntil(flushAnnouncements(ctx).catch((e) => console.error('announce', e)));
   },
 };
