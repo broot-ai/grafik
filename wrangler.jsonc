@@ -1,0 +1,16 @@
+// Настройка Cloudflare Worker «grafik». Cloudflare сам выкладывает воркер после каждого push в main.
+// worker.js собирается командой `node build.mjs` из src/ и лежит в репозитории готовым.
+{
+  "name": "grafik",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-03",
+  // не трогать переменные, заданные в панели Cloudflare (секрет TELEGRAM_BOT_TOKEN сохраняется всегда)
+  "keep_vars": true,
+  "workers_dev": true,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "shifts", "database_id": "8c78858c-d58a-4a96-9850-ac437c2327fa" }
+  ],
+  // напоминания о сменах
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "observability": { "enabled": true }
+}
